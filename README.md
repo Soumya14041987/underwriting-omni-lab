@@ -63,6 +63,7 @@ flowchart LR
 - **Zero-Redeploy Prompt Switching:** Reads `/underwriting/prompts/active` from SSM Parameter Store on every request (`v1` strict grounding vs `v2` deliberately flawed fallback).
 - **Fault-Injection Bureau Stub:** Toggle `FAULT_MODE` (`error`, `slow`, `wrong_score`) on `underwriting-bureau` to simulate outages, latency spikes, and bad upstream data.
 - **Least-Privilege Shared IAM + EKS Pod Identity:** Single role ([`docs/iam/agent-trust.json`](docs/iam/agent-trust.json)) trusted by both `bedrock-agentcore.amazonaws.com` and `pods.eks.amazonaws.com`.
+- **Enterprise Underwriting Desk UI ([`app/`](app/)):** Zero-bloat **Meridian Risk** workbench for Banking, NBFC, and Insurance featuring live **Credit Bureau Pre-Check** (`300–850` band & straight-through authority headroom), visual risk gauge, safe Markdown memos, **Human-in-the-Loop (HITL)** sign-off audit logging (`app/hitl_audit.jsonl`), and copyable Case Reference IDs.
 - **Modular Terraform Stacks:** Clean separation between core AWS resources ([`terraform/`](terraform/)) and EKS + kagent ([`terraform/eks/`](terraform/eks/)), allowing mixed Console + Terraform workflows without state collisions.
 
 ---
@@ -87,7 +88,7 @@ Choose **one** path (full details in **[`docs/guide.md`](docs/guide.md)**):
 | **Modular Terraform (Full)** | Reproducible end-to-end IaC | `terraform -chdir=terraform init && terraform -chdir=terraform apply` → push image → `-var="deploy_runtime=true"` → `terraform/eks/` |
 | **Hybrid (Console Steps 2–7 + Terraform Steps 9–10)** | Already created Lambdas/ECR/AgentCore in Console | `terraform -chdir=terraform/eks init && terraform -chdir=terraform/eks apply` → `-var="deploy_agent=true"` |
 
-### 3. Launch the Sample POC Web App (Banking / NBFC / Insurance + HITL)
+### 3. Launch the Meridian Risk Underwriting Desk (`app/server.py`)
 
 ```bash
 # Connect to AgentCore Runtime (streams traces straight to CloudWatch Omni)
@@ -98,7 +99,10 @@ docker compose up -d --build
 .venv/bin/python app/server.py --a2a-url http://localhost:8080/ --port 8090
 ```
 
-Open **`http://127.0.0.1:8090`** to run preset Banking, NBFC, and Insurance applications, inspect raw tool evidence, log Human-in-the-Loop sign-offs, and copy Session / Trace IDs into CloudWatch Omni.
+Open **`http://127.0.0.1:8090`** to:
+- Pull live **Bureau Credit Scores** (`GET /api/credit-score`) with real-time **Policy Authority Fit** (remaining headroom vs HITL escalation warnings before submitting).
+- Run preset **Banking**, **NBFC**, and **Insurance** applications and view the `300–850` credit risk gauge, formatted assessment memo, and ground-truth tool evidence.
+- Record **Human-in-the-Loop (HITL)** overrides/declines into `app/hitl_audit.jsonl` and copy **Case Reference IDs** into CloudWatch Omni.
 
 ### 4. Generate Load Across Both Runtimes
 
@@ -161,7 +165,7 @@ aws bedrock-agentcore invoke-agent-runtime \
 ```text
 underwriting-omni-lab/
 ├── agent/                  # Strands underwriting agent (AgentCore + A2A) & arm64 Dockerfile
-├── app/                    # OmniUnderwrite POC web app (server.py + accessible HITL UI)
+├── app/                    # Meridian Risk Underwriting Desk (credit pre-check, risk gauge, HITL audit)
 ├── lambdas/
 │   ├── bureau/             # Credit bureau stub with FAULT_MODE (error | slow | wrong_score)
 │   └── rating/             # Deterministic loan rating rules

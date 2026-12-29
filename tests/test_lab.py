@@ -43,10 +43,29 @@ def test_rating_rules(score, amount, decision):
 def test_bad_input_is_refused():
     assert "error" in rating.lambda_handler({"credit_score": "x", "loan_amount": 1}, None)
     assert "error" in rating.lambda_handler({"credit_score": 700, "loan_amount": float("nan")}, None)
-    for bad in ({}, {"applicant_id": "A 1", "loan_amount": 5}, {"applicant_id": "A-1", "loan_amount": True},
+    for bad in ("not-a-dict", {}, {"applicant_id": "A 1", "loan_amount": 5}, {"applicant_id": "A-1", "loan_amount": True},
                 {"applicant_id": "A-1", "loan_amount": -5}):
         with pytest.raises(ValueError):
             agent.parse_application(bad)
+
+
+def test_build_model_attaches_guardrail_when_set(monkeypatch):
+    captured = {}
+
+    class StubModel:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(agent, "BedrockModel", StubModel)
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("BEDROCK_GUARDRAIL_ID", "gr-123456")
+    monkeypatch.setenv("BEDROCK_GUARDRAIL_VERSION", "2")
+    agent.build_model()
+    assert captured["guardrail_id"] == "gr-123456"
+    assert captured["guardrail_version"] == "2"
+    assert captured["guardrail_trace"] == "enabled"
+    assert captured["guardrail_redact_input"] is True
+    assert captured["region_name"] == "us-east-1"
 
 
 def test_evidence_comes_from_tool_results():

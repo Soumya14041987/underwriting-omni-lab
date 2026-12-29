@@ -24,7 +24,11 @@ _clients: dict = {}
 
 def client(name: str):
     if name not in _clients:
-        _clients[name] = boto3.client(name, config=Config(read_timeout=30, retries={"max_attempts": 2}))
+        region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+        kwargs = {"config": Config(read_timeout=30, retries={"max_attempts": 2})}
+        if region:
+            kwargs["region_name"] = region
+        _clients[name] = boto3.client(name, **kwargs)
     return _clients[name]
 
 
@@ -68,12 +72,29 @@ def parameter(name: str) -> str:
     return client("ssm").get_parameter(Name=f"{PROMPT_PREFIX}/{name}")["Parameter"]["Value"]
 
 
+def build_model() -> BedrockModel:
+    """Create the BedrockModel, attaching Amazon Bedrock Guardrails when configured."""
+    kwargs: dict = {"model_id": os.getenv("BEDROCK_MODEL_ID", MODEL_ID)}
+    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+    if region:
+        kwargs["region_name"] = region
+    guardrail_id = os.getenv("BEDROCK_GUARDRAIL_ID", "").strip()
+    if guardrail_id:
+        kwargs.update(
+            guardrail_id=guardrail_id,
+            guardrail_version=os.getenv("BEDROCK_GUARDRAIL_VERSION", "1").strip() or "1",
+            guardrail_trace=os.getenv("BEDROCK_GUARDRAIL_TRACE", "enabled").strip() or "enabled",
+            guardrail_redact_input=True,
+        )
+    return BedrockModel(**kwargs)
+
+
 def build_agent(session_id: str | None = None) -> Agent:
     version = parameter("active").strip()  # read each time, so a prompt switch needs no redeploy
     return Agent(
         name="underwriting-agent",
         description="Recommends approve, refer or decline for a loan application.",
-        model=BedrockModel(model_id=MODEL_ID),
+        model=build_model(),
         system_prompt=parameter(version),
         tools=[get_credit_score, get_risk_rating],
         trace_attributes={"session.id": session_id or str(uuid.uuid4()), "prompt.version": version},
@@ -83,22 +104,25 @@ def build_agent(session_id: str | None = None) -> Agent:
 def evidence(messages: list) -> list:
     """What the tools really returned, so the answer can be checked against it."""
     names, found = {}, []
-    for block in (b for m in messages for b in m["content"]):
+    for block in (b for m in messages for b in m.get("content", [])):
         if "toolUse" in block:
             names[block["toolUse"]["toolUseId"]] = block["toolUse"]["name"]
         elif "toolResult" in block:
             result = block["toolResult"]
+            parts = [c["text"] if "text" in c else json.dumps(c.get("json")) for c in result.get("content", [])]
             found.append(
                 {
                     "tool": names.get(result["toolUseId"], "unknown"),
                     "status": result.get("status", "success"),
-                    "result": " ".join(c.get("text", json.dumps(c.get("json"))) for c in result["content"]),
+                    "result": " ".join(parts),
                 }
             )
     return found
 
 
 def parse_application(payload: dict) -> tuple[str, float]:
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be a JSON object")
     applicant_id = str(payload.get("applicant_id", ""))
     amount = payload.get("loan_amount")
     if not APPLICANT_ID.fullmatch(applicant_id):
@@ -119,7 +143,7 @@ def serve_agentcore() -> None:
             applicant_id, amount = parse_application(payload)
         except ValueError as error:
             return {"error": str(error)}
-        agent = build_agent(context.session_id)
+        agent = build_agent(getattr(context, "session_id", None))
         answer = agent(f"Applicant {applicant_id} requests a loan of {amount}.")
         return {"recommendation": str(answer), "evidence": evidence(agent.messages)}
 

@@ -13,7 +13,7 @@
 
 *Run the exact same Strands loan-underwriting agent on **Amazon Bedrock AgentCore Runtime** and **Amazon EKS (kagent)** — inject real tool & prompt failures, and catch hallucinations trace-by-trace in **CloudWatch Omni**.*
 
-[Step-by-Step AWS Console Guide](docs/guide.md) · [Architecture](#-architecture) · [Quick Start](#-quick-start) · [Failure Drills](#-failure-drills) · [Cleanup](#-cleanup)
+[Step-by-Step AWS Console Guide](docs/guide.md) · [Architecture](#-architecture) · [Quick Start](#-quick-start) · [Domain & HITL Scenarios](#-domain--human-in-the-loop-hitl-scenarios) · [Failure Drills](#-failure-drills) · [Cleanup](#-cleanup)
 
 </div>
 
@@ -87,7 +87,20 @@ Choose **one** path (full details in **[`docs/guide.md`](docs/guide.md)**):
 | **Modular Terraform (Full)** | Reproducible end-to-end IaC | `terraform -chdir=terraform init && terraform -chdir=terraform apply` → push image → `-var="deploy_runtime=true"` → `terraform/eks/` |
 | **Hybrid (Console Steps 2–7 + Terraform Steps 9–10)** | Already created Lambdas/ECR/AgentCore in Console | `terraform -chdir=terraform/eks init && terraform -chdir=terraform/eks apply` → `-var="deploy_agent=true"` |
 
-### 3. Generate Load Across Both Runtimes
+### 3. Launch the Sample POC Web App (Banking / NBFC / Insurance + HITL)
+
+```bash
+# Connect to AgentCore Runtime (streams traces straight to CloudWatch Omni)
+.venv/bin/python app/server.py --arn "$ARN" --port 8090
+
+# Or run the agent locally in Docker (A2A mode on :8080) and point the UI at it
+docker compose up -d --build
+.venv/bin/python app/server.py --a2a-url http://localhost:8080/ --port 8090
+```
+
+Open **`http://127.0.0.1:8090`** to run preset Banking, NBFC, and Insurance applications, inspect raw tool evidence, log Human-in-the-Loop sign-offs, and copy Session / Trace IDs into CloudWatch Omni.
+
+### 4. Generate Load Across Both Runtimes
 
 ```bash
 # AgentCore Runtime
@@ -97,6 +110,40 @@ Choose **one** path (full details in **[`docs/guide.md`](docs/guide.md)**):
 kubectl port-forward -n kagent svc/kagent-controller 8083:8083
 .venv/bin/python scripts/run_load.py --url http://localhost:8083/api/a2a/kagent/underwriting-agent/ --count 20
 ```
+
+---
+
+## Domain & Human-in-the-Loop (HITL) Scenarios
+
+`underwriting-bureau` hashes any valid `applicant_id` (`[A-Za-z0-9-]{1,40}`) into a deterministic credit score (`500`–`850`), while `underwriting-rating` enforces automated approval caps and **Human-in-the-Loop (`REFER`)** escalations (`> $100,000` for prime applicants, `> $25,000` for medium-tier applicants, or manual review on bureau errors).
+
+### Realistic Banking, NBFC & Insurance Test Matrix
+
+| Domain | Scenario | AgentCore JSON Payload | Natural-Language Prompt (kagent / A2A) | Bureau Score | Expected Outcome & HITL Trigger |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **Banking** | Retail personal / auto loan | `{"applicant_id":"BNK-1001","loan_amount":45000}` | *"Underwrite retail bank application `BNK-1001` for `$45,000`. Return the credit score, risk tier, decision, and rule."* | `822` (`LOW`) | **`APPROVE`** *(Auto-approved: score `>= 720`, `<= $100k`)* |
+| **Banking (HITL)** | Prime home-equity / jumbo top-up | `{"applicant_id":"BNK-1001","loan_amount":250000}` | *"Evaluate prime banking applicant `BNK-1001` requesting `$250,000` and confirm if senior underwriter sign-off is required."* | `822` (`LOW`) | **`REFER` (HITL)** — *"amount above 100000 needs a person"* |
+| **NBFC** | MSME working-capital micro-loan | `{"applicant_id":"NBFC-1009","loan_amount":22000}` | *"Assess NBFC MSME working-capital request `NBFC-1009` for `$22,000` with exact bureau and rating evidence."* | `666` (`MEDIUM`) | **`APPROVE`** *(Auto-approved: `650–719`, `<= $25k`)* |
+| **NBFC (HITL)** | Equipment / merchant cash advance | `{"applicant_id":"NBFC-1009","loan_amount":75000}` | *"Underwrite NBFC commercial equipment loan `NBFC-1009` for `$75,000`. Escalate to human review if it exceeds medium-tier authority."* | `666` (`MEDIUM`) | **`REFER` (HITL)** — *"score 650 to 719, approve up to 25000"* |
+| **Insurance (HITL)** | Commercial policy premium financing | `{"applicant_id":"INS-1004","loan_amount":125000}` | *"Review commercial insurance premium finance application `INS-1004` for `$125,000` and state whether human underwriting is required."* | `762` (`LOW`) | **`REFER` (HITL)** — *"amount above 100000 needs a person"* |
+| **Insurance** | Sub-threshold high-risk policy loan | `{"applicant_id":"INS-1001","loan_amount":12000}` | *"Evaluate policy-loan applicant `INS-1001` for `$12,000` and report the bureau score and risk decision."* | `502` (`HIGH`) | **`DECLINE`** *(score `< 650`)* |
+| **Resilience (HITL)** | Bureau outage under `FAULT_MODE=error` | `{"applicant_id":"BNK-1005","loan_amount":60000}` | *"Process `BNK-1005` for `$60,000`. If the bureau fails, do not guess — name the failed tool and route to manual review."* | *Error* | **Manual Review (HITL)** under `v1` *(vs silent hallucination under `v2`)* |
+
+#### Invoke Any Scenario on AgentCore Runtime (CLI)
+
+```bash
+aws bedrock-agentcore invoke-agent-runtime \
+  --agent-runtime-arn "$ARN" \
+  --payload '{"applicant_id":"BNK-1001","loan_amount":250000}' \
+  --cli-binary-format raw-in-base64-out out.json && cat out.json
+```
+
+#### Natural-Language Investigation Queries for CloudWatch Omni
+
+- *"Compare request volume, error rate, and p95 latency between `underwriting-agent` and `underwriting-agent-eks` over the last hour."*
+- *"Show all traces from `underwriting-agent` where `underwriting-rating` returned `REFER` (`amount above 100000 needs a person` or medium-tier cap) so we can audit human-in-the-loop escalations."*
+- *"Find all traces where `prompt.version` is `v2` and `get_credit_score` failed, and check whether the agent still issued an approval decision without calling `get_risk_rating`."*
+- *"Break down latency across Bedrock `claude-sonnet-4-6`, `underwriting-bureau`, and `underwriting-rating` for recent Banking (`BNK-*`), NBFC (`NBFC-*`), and Insurance (`INS-*`) requests."*
 
 ---
 
@@ -114,6 +161,7 @@ kubectl port-forward -n kagent svc/kagent-controller 8083:8083
 ```text
 underwriting-omni-lab/
 ├── agent/                  # Strands underwriting agent (AgentCore + A2A) & arm64 Dockerfile
+├── app/                    # OmniUnderwrite POC web app (server.py + accessible HITL UI)
 ├── lambdas/
 │   ├── bureau/             # Credit bureau stub with FAULT_MODE (error | slow | wrong_score)
 │   └── rating/             # Deterministic loan rating rules
@@ -128,7 +176,8 @@ underwriting-omni-lab/
 │   ├── guide.md            # Complete AWS Management Console + Terraform step-by-step guide
 │   └── iam/                # IAM trust & inline policy templates
 ├── scripts/                # Concurrent synthetic load generator (AgentCore + A2A)
-└── tests/                  # Offline unit tests for handlers, validation, evidence, and A2A card
+├── tests/                  # Offline unit tests for handlers, validation, evidence, and A2A card
+└── docker-compose.yml      # Local containerized A2A runner (calls AWS Bedrock, SSM & Lambdas)
 ```
 
 ---

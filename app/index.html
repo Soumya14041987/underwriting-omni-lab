@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OmniUnderwrite · Banking, NBFC &amp; Insurance AI Underwriting POC</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --border: #d8e0eb;
+      --text: #102136;
+      --muted: #4b5c74;
+      --accent: #0b57d0;
+      --accent-soft: #e8f0fe;
+      --approve: #137333;
+      --approve-bg: #e6f4ea;
+      --refer: #b06000;
+      --refer-bg: #fef7e0;
+      --decline: #b3261e;
+      --decline-bg: #fce8e6;
+      --radius: 10px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .shell {
+      max-width: 1120px;
+      margin-inline: auto;
+      padding: 1.5rem 1rem 3rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-block-end: 1.5rem;
+    }
+
+    h1 { font-size: 1.5rem; margin: 0; }
+    h2 { font-size: 1.125rem; margin: 0 0 0.75rem; }
+    h3 { font-size: 0.95rem; margin: 1rem 0 0.5rem; }
+
+    .subtitle { color: var(--muted); margin: 0.25rem 0 0; font-size: 0.95rem; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 1.25rem;
+      align-items: start;
+    }
+
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      box-shadow: 0 1px 2px rgba(16, 33, 54, 0.04);
+    }
+
+    fieldset {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      margin: 0 0 1rem;
+    }
+
+    legend {
+      padding: 0 0.4rem;
+      font-weight: 600;
+      font-size: 0.875rem;
+    }
+
+    .radio-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .radio-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-height: 44px;
+      cursor: pointer;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      margin-block-end: 1rem;
+    }
+
+    label { font-weight: 600; font-size: 0.875rem; }
+
+    .hint { color: var(--muted); font-size: 0.8rem; }
+
+    input[type="text"], input[type="number"], textarea, select {
+      font: inherit;
+      font-size: max(1rem, 1em);
+      padding: 0.6rem 0.75rem;
+      min-height: 44px;
+      border: 1px solid #8a99ad;
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+      width: 100%;
+    }
+
+    textarea { min-height: 82px; resize: vertical; }
+
+    input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    :is(input, textarea, select):user-invalid {
+      border-color: var(--decline);
+      background: var(--decline-bg);
+    }
+
+    .error-msg {
+      display: none;
+      color: var(--decline);
+      font-size: 0.85rem;
+      margin-top: 0.15rem;
+    }
+
+    :is(input, textarea, select):user-invalid + .error-msg {
+      display: block;
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-block-end: 1rem;
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      min-height: 44px;
+      padding: 0.55rem 0.95rem;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    button.preset {
+      min-height: 36px;
+      padding: 0.35rem 0.65rem;
+      font-size: 0.82rem;
+      background: var(--bg);
+    }
+
+    button.preset:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      width: 100%;
+    }
+
+    button.primary:disabled { opacity: 0.6; cursor: wait; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .badge-approve { color: var(--approve); background: var(--approve-bg); }
+    .badge-refer { color: var(--refer); background: var(--refer-bg); }
+    .badge-decline { color: var(--decline); background: var(--decline-bg); }
+    .badge-neutral { color: var(--muted); background: var(--bg); }
+
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 0.65rem;
+      margin: 0.75rem 0 1rem;
+    }
+
+    .metric-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.55rem 0.75rem;
+    }
+
+    .metric-label { font-size: 0.75rem; color: var(--muted); display: block; }
+    .metric-value { font-size: 1rem; font-weight: 700; }
+
+    .recommendation-box {
+      background: #f9fbfd;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem;
+      white-space: pre-wrap;
+      font-size: 0.92rem;
+    }
+
+    .evidence-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.8rem;
+      margin-bottom: 0.5rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      background: #fbfcfe;
+    }
+
+    .hitl-panel {
+      margin-top: 1rem;
+      border: 2px solid var(--refer);
+      background: var(--refer-bg);
+      border-radius: 8px;
+      padding: 1rem;
+    }
+
+    .hitl-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .hitl-actions button { flex: 1 1 140px; }
+
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(460px, 70vh);
+      container-type: inline-size;
+      margin-top: 0.75rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.88rem;
+    }
+
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--bg);
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.6rem 0.7rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      background: var(--surface);
+      font-weight: 600;
+    }
+
+    @container (width < 600px) {
+      table, thead, tbody, tr, th, td { display: block; }
+      thead { display: none; }
+      tr { margin-block-end: 1rem; border: 1px solid var(--border); border-radius: 8px; padding: 0.25rem; }
+      tbody th { position: static; background: var(--bg); }
+      table {
+        --label-2: "Domain";
+        --label-3: "Amount";
+        --label-4: "AI Decision";
+        --label-5: "Human Sign-off";
+        --label-6: "Session / Trace ID";
+      }
+      td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; }
+      td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 600; }
+      td:nth-child(4)::before { content: var(--label-4) ": "; font-weight: 600; }
+      td:nth-child(5)::before { content: var(--label-5) ": "; font-weight: 600; }
+      td:nth-child(6)::before { content: var(--label-6) ": "; font-weight: 600; }
+    }
+
+    .visually-hidden {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    .status-banner {
+      margin-top: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      display: none;
+    }
+
+    .status-banner.error { display: block; background: var(--decline-bg); color: var(--decline); }
+    .status-banner.ok { display: block; background: var(--approve-bg); color: var(--approve); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div>
+        <h1>OmniUnderwrite Workbench</h1>
+        <p class="subtitle">Banking, NBFC &amp; Insurance AI Underwriting POC with Human-in-the-Loop &amp; CloudWatch Omni Trace IDs</p>
+      </div>
+      <span class="badge badge-neutral" id="env-badge">Region: us-east-1</span>
+    </header>
+
+    <div class="grid">
+      <section class="card" aria-labelledby="app-form-heading">
+        <h2 id="app-form-heading">1. Submit Underwriting Case</h2>
+
+        <p class="hint" style="margin-top:0;">Quick-fill a verified POC scenario (populates inputs without auto-submitting):</p>
+        <div class="presets" role="group" aria-label="Domain scenarios">
+          <button type="button" class="preset" data-domain="Banking" data-id="BNK-1001" data-amount="45000" data-purpose="Retail Personal / Auto Loan">Banking · Approve ($45k)</button>
+          <button type="button" class="preset" data-domain="Banking" data-id="BNK-1001" data-amount="250000" data-purpose="Prime Home-Equity Top-Up">Banking · HITL ($250k)</button>
+          <button type="button" class="preset" data-domain="NBFC" data-id="NBFC-1009" data-amount="22000" data-purpose="MSME Working-Capital Micro-Loan">NBFC · Approve ($22k)</button>
+          <button type="button" class="preset" data-domain="NBFC" data-id="NBFC-1009" data-amount="75000" data-purpose="Commercial Equipment Advance">NBFC · HITL ($75k)</button>
+          <button type="button" class="preset" data-domain="Insurance" data-id="INS-1004" data-amount="125000" data-purpose="Commercial Policy Premium Financing">Insurance · HITL ($125k)</button>
+          <button type="button" class="preset" data-domain="Insurance" data-id="INS-1001" data-amount="12000" data-purpose="Policy-Backed Loan">Insurance · Decline ($12k)</button>
+          <button type="button" class="preset" data-domain="Banking" data-id="BNK-1005" data-amount="60000" data-purpose="Bureau Outage / Resilience Check">Resilience · Fault Drill ($60k)</button>
+        </div>
+
+        <form id="underwrite-form" aria-labelledby="app-form-heading">
+          <fieldset>
+            <legend>Financial Sector Domain</legend>
+            <div class="radio-row">
+              <label class="radio-item"><input type="radio" name="domain" value="Banking" checked> Banking</label>
+              <label class="radio-item"><input type="radio" name="domain" value="NBFC"> NBFC</label>
+              <label class="radio-item"><input type="radio" name="domain" value="Insurance"> Insurance</label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Agent Execution Target</legend>
+            <div class="radio-row">
+              <label class="radio-item"><input type="radio" name="runtime" value="agentcore" checked> Bedrock AgentCore Runtime</label>
+              <label class="radio-item"><input type="radio" name="runtime" value="a2a"> kagent / Docker A2A</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="target">Runtime ARN or A2A Endpoint URL <span aria-hidden="true">*</span></label>
+            <span id="target-hint" class="hint">AgentCore ARN (`arn:aws:bedrock-agentcore:...`) or A2A URL (`http://localhost:8080/`).</span>
+            <input type="text" id="target" name="target" required autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="target-hint" data-error="target-error">
+            <div id="target-error" class="error-msg"><span role="img" aria-label="Error">❌</span> Enter your AgentCore Runtime ARN or A2A endpoint URL.</div>
+          </div>
+
+          <div class="field">
+            <label for="applicant_id">Applicant ID <span aria-hidden="true">*</span></label>
+            <span id="aid-hint" class="hint">1–40 characters: letters, numbers, and dashes only (e.g., BNK-1001, NBFC-1009, INS-1004).</span>
+            <input type="text" id="applicant_id" name="applicant_id" value="BNK-1001" required pattern="[A-Za-z0-9-]{1,40}" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="aid-hint" data-error="aid-error">
+            <div id="aid-error" class="error-msg"><span role="img" aria-label="Error">❌</span> Use 1–40 letters, numbers, or dashes only (no spaces).</div>
+          </div>
+
+          <div class="field">
+            <label for="loan_amount">Requested Exposure / Loan Amount (USD) <span aria-hidden="true">*</span></label>
+            <span id="amt-hint" class="hint">Values above $100,000 (or above $25,000 for medium credit) trigger Human-in-the-Loop review.</span>
+            <input type="number" id="loan_amount" name="loan_amount" value="250000" min="1" step="any" required aria-describedby="amt-hint" data-error="amt-error">
+            <div id="amt-error" class="error-msg"><span role="img" aria-label="Error">❌</span> Enter a positive loan amount greater than 0.</div>
+          </div>
+
+          <div class="field">
+            <label for="purpose">Facility / Underwriting Purpose</label>
+            <input type="text" id="purpose" name="purpose" value="Prime Home-Equity Top-Up">
+          </div>
+
+          <button type="submit" id="submit-btn" class="primary">Run AI Underwriting Assessment</button>
+          <div id="form-status" class="status-banner" role="status" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="result-heading">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <h2 id="result-heading" style="margin:0;">2. AI Decision, Evidence &amp; HITL Sign-Off</h2>
+          <span id="decision-badge" class="badge badge-neutral">Awaiting Submission</span>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-box">
+            <span class="metric-label">Bureau Score</span>
+            <span class="metric-value" id="m-score">—</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Risk Tier</span>
+            <span class="metric-value" id="m-tier">—</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Latency</span>
+            <span class="metric-value" id="m-latency">—</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Session / Trace ID</span>
+            <span class="metric-value" id="m-session" style="font-size:0.78rem; word-break:break-all;">—</span>
+          </div>
+        </div>
+
+        <h3>Model Recommendation</h3>
+        <div id="recommendation" class="recommendation-box">Submit a case on the left to invoke the underwriting agent and stream a trace to CloudWatch Omni.</div>
+
+        <h3>Tool Evidence (Ground Truth)</h3>
+        <div id="evidence-list">
+          <p class="hint">Tool responses (`get_credit_score`, `get_risk_rating`) from AgentCore appear here.</p>
+        </div>
+
+        <div id="hitl-panel" class="hitl-panel" hidden>
+          <h3 style="margin-top:0;">Human-in-the-Loop (HITL) Escalation Required</h3>
+          <p class="hint" id="hitl-reason" style="color:var(--text);">Policy threshold or upstream bureau fault requires senior underwriter sign-off.</p>
+          <form id="hitl-form">
+            <div class="field">
+              <label for="reviewer">Senior Underwriter Name / ID <span aria-hidden="true">*</span></label>
+              <input type="text" id="reviewer" name="reviewer" value="Chief-Risk-Officer-01" required data-error="rev-error">
+              <div id="rev-error" class="error-msg"><span role="img" aria-label="Error">❌</span> Enter your reviewer name or ID.</div>
+            </div>
+            <div class="field">
+              <label for="hitl-notes">Underwriter Decision Rationale</label>
+              <textarea id="hitl-notes" name="notes" placeholder="Verified collateral coverage, cashflow coverage ratio, or manual bureau fallback..."></textarea>
+            </div>
+            <div class="hitl-actions">
+              <button type="button" data-human="APPROVED_WITH_OVERRIDE">Approve with Override</button>
+              <button type="button" data-human="CONFIRMED_REFER">Hold / Request Docs</button>
+              <button type="button" data-human="CONFIRMED_DECLINE">Decline Application</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:1.25rem;" aria-labelledby="audit-heading">
+      <h2 id="audit-heading">3. Case &amp; Human-in-the-Loop Audit Ledger</h2>
+      <p class="hint" style="margin-top:0;">Copy any <strong>Session / Trace ID</strong> to inspect the exact span waterfall and <code>prompt.version</code> inside CloudWatch Omni.</p>
+      <div tabindex="0" role="region" aria-labelledby="audit-heading" class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Applicant</th>
+              <th>Domain</th>
+              <th>Amount</th>
+              <th>AI Decision</th>
+              <th>Human Sign-Off</th>
+              <th>Session / Trace ID</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body">
+            <tr>
+              <th>—</th>
+              <td>No cases run yet</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const state = {
+      config: { agentcore_arn: '', a2a_url: 'http://localhost:8080/', region: 'us-east-1' },
+      latestCase: null,
+      history: []
+    };
+
+    const form = document.getElementById('underwrite-form');
+    const targetInput = document.getElementById('target');
+    const submitBtn = document.getElementById('submit-btn');
+    const formStatus = document.getElementById('form-status');
+    const hitlPanel = document.getElementById('hitl-panel');
+    const hitlForm = document.getElementById('hitl-form');
+    const auditBody = document.getElementById('audit-body');
+
+    const announcer = document.createElement('div');
+    announcer.setAttribute('aria-live', 'polite');
+    announcer.classList.add('visually-hidden');
+    document.body.append(announcer);
+
+    const syncAria = (el) => {
+      if (!el.matches?.('input, select, textarea')) return;
+      const invalid = el.matches(':user-invalid');
+      el.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+    };
+    document.querySelectorAll('input, select, textarea').forEach(syncAria);
+    document.addEventListener('blur', (e) => syncAria(e.target), true);
+    document.addEventListener('input', (e) => syncAria(e.target));
+    document.addEventListener('invalid', (e) => syncAria(e.target), true);
+
+    fetch('/api/config')
+      .then((r) => r.json())
+      .then((cfg) => {
+        state.config = cfg;
+        document.getElementById('env-badge').textContent = `Region: ${cfg.region || 'us-east-1'}`;
+        targetInput.value = cfg.agentcore_arn || cfg.a2a_url || '';
+        if (!cfg.agentcore_arn && cfg.a2a_url) {
+          form.querySelector('input[name="runtime"][value="a2a"]').checked = true;
+        }
+      })
+      .catch(() => {});
+
+    form.querySelectorAll('input[name="runtime"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (radio.value === 'agentcore' && state.config.agentcore_arn) {
+          targetInput.value = state.config.agentcore_arn;
+        } else if (radio.value === 'a2a' && state.config.a2a_url) {
+          targetInput.value = state.config.a2a_url;
+        }
+      });
+    });
+
+    document.querySelectorAll('button.preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const domainRadio = form.querySelector(`input[name="domain"][value="${btn.dataset.domain}"]`);
+        if (domainRadio) domainRadio.checked = true;
+        document.getElementById('applicant_id').value = btn.dataset.id;
+        document.getElementById('loan_amount').value = btn.dataset.amount;
+        document.getElementById('purpose').value = btn.dataset.purpose;
+        announcer.textContent = `Loaded ${btn.dataset.domain} preset ${btn.dataset.id} for $${btn.dataset.amount}.`;
+      });
+    });
+
+    function badgeClass(decision) {
+      if (decision === 'APPROVE' || decision === 'APPROVED_WITH_OVERRIDE') return 'badge badge-approve';
+      if (decision === 'DECLINE' || decision === 'CONFIRMED_DECLINE') return 'badge badge-decline';
+      return 'badge badge-refer';
+    }
+
+    function renderAuditTable() {
+      auditBody.textContent = '';
+      if (!state.history.length) return;
+      for (const row of state.history) {
+        const tr = document.createElement('tr');
+        const th = document.createElement('th');
+        th.textContent = row.applicant_id;
+        const tdDomain = document.createElement('td');
+        tdDomain.textContent = row.domain;
+        const tdAmt = document.createElement('td');
+        tdAmt.textContent = `$${Number(row.loan_amount).toLocaleString()}`;
+        const tdAi = document.createElement('td');
+        const aiSpan = document.createElement('span');
+        aiSpan.className = badgeClass(row.ai_decision);
+        aiSpan.textContent = row.ai_decision;
+        tdAi.append(aiSpan);
+        const tdHuman = document.createElement('td');
+        tdHuman.textContent = row.human_decision ? `${row.human_decision} (${row.reviewer})` : (row.hitl_required ? 'Pending HITL Review' : 'Auto-Settled');
+        const tdSession = document.createElement('td');
+        tdSession.textContent = row.session_id;
+        tdSession.style.fontFamily = 'ui-monospace, monospace';
+        tdSession.style.fontSize = '0.78rem';
+        tr.append(th, tdDomain, tdAmt, tdAi, tdHuman, tdSession);
+        auditBody.append(tr);
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!form.reportValidity()) return;
+
+      const data = new FormData(form);
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Running Agent & Tracing...';
+      formStatus.className = 'status-banner';
+      formStatus.textContent = '';
+
+      try {
+        const resp = await fetch('/api/underwrite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            domain: data.get('domain'),
+            runtime: data.get('runtime'),
+            target: data.get('target'),
+            applicant_id: data.get('applicant_id'),
+            loan_amount: Number(data.get('loan_amount')),
+            purpose: data.get('purpose')
+          })
+        });
+        const payload = await resp.json();
+        if (!resp.ok) {
+          formStatus.className = 'status-banner error';
+          formStatus.textContent = `Error: ${payload.error || 'Request failed'} (Session: ${payload.session_id || 'n/a'})`;
+          return;
+        }
+
+        const sum = payload.summary;
+        const badge = document.getElementById('decision-badge');
+        badge.className = badgeClass(sum.decision);
+        badge.textContent = sum.hitl_required ? `${sum.decision} · HITL` : sum.decision;
+
+        document.getElementById('m-score').textContent = sum.credit_score ?? 'N/A';
+        document.getElementById('m-tier').textContent = sum.risk_tier ?? 'N/A';
+        document.getElementById('m-latency').textContent = `${payload.elapsed_ms} ms`;
+        document.getElementById('m-session').textContent = payload.session_id;
+        document.getElementById('recommendation').textContent = payload.recommendation;
+
+        const evList = document.getElementById('evidence-list');
+        evList.textContent = '';
+        if (payload.evidence && payload.evidence.length) {
+          for (const ev of payload.evidence) {
+            const div = document.createElement('div');
+            div.className = 'evidence-item';
+            div.textContent = `[${ev.status}] ${ev.tool}: ${ev.result}`;
+            evList.append(div);
+          }
+        } else {
+          const p = document.createElement('p');
+          p.className = 'hint';
+          p.textContent = 'A2A mode embeds tool details inside the recommendation text; AgentCore returns structured evidence separately.';
+          evList.append(p);
+        }
+
+        state.latestCase = {
+          session_id: payload.session_id,
+          domain: payload.domain,
+          applicant_id: payload.applicant_id,
+          loan_amount: payload.loan_amount,
+          ai_decision: sum.decision,
+          hitl_required: sum.hitl_required,
+          human_decision: null,
+          reviewer: null
+        };
+        state.history.unshift(state.latestCase);
+        renderAuditTable();
+
+        hitlPanel.hidden = !sum.hitl_required;
+        document.getElementById('hitl-reason').textContent = sum.rule
+          ? `Triggered rule: "${sum.rule}". Senior underwriter sign-off required.`
+          : 'Upstream tool fault or referral policy requires manual underwriter review.';
+      } catch (err) {
+        formStatus.className = 'status-banner error';
+        formStatus.textContent = `Network error: ${err.message}`;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Run AI Underwriting Assessment';
+      }
+    });
+
+    hitlForm.querySelectorAll('button[data-human]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!state.latestCase || !hitlForm.reportValidity()) return;
+        const reviewer = document.getElementById('reviewer').value.trim();
+        const notes = document.getElementById('hitl-notes').value.trim();
+        const resp = await fetch('/api/hitl-decision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: state.latestCase.session_id,
+            domain: state.latestCase.domain,
+            applicant_id: state.latestCase.applicant_id,
+            loan_amount: state.latestCase.loan_amount,
+            ai_decision: state.latestCase.ai_decision,
+            human_decision: btn.dataset.human,
+            reviewer,
+            notes
+          })
+        });
+        if (resp.ok) {
+          state.latestCase.human_decision = btn.dataset.human;
+          state.latestCase.reviewer = reviewer;
+          renderAuditTable();
+          formStatus.className = 'status-banner ok';
+          formStatus.textContent = `Recorded human sign-off (${btn.dataset.human}) for ${state.latestCase.applicant_id} in app/hitl_audit.jsonl.`;
+          hitlPanel.hidden = true;
+        }
+      });
+    });
+  </script>
+</body>
+</html>
+

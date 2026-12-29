@@ -1,0 +1,19 @@
+services:
+  underwriting-agent:
+    build:
+      context: ./agent
+    ports:
+      - "8080:8080"
+    environment:
+      SERVE: "a2a"
+      AGENT_URL: "http://localhost:8080/"
+      AWS_REGION: "us-east-1"
+      AWS_DEFAULT_REGION: "us-east-1"
+      AWS_PROFILE: "${AWS_PROFILE:-default}"
+      BEDROCK_MODEL_ID: "global.anthropic.claude-sonnet-4-6"
+      OTEL_TRACES_EXPORTER: "none"
+      OTEL_METRICS_EXPORTER: "none"
+      OTEL_LOGS_EXPORTER: "none"
+    volumes:
+      - "${HOME}/.aws:/home/app/.aws:ro"
+

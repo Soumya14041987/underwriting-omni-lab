@@ -10,3 +10,4 @@ __pycache__/
 .venv/
 .DS_Store
 out.json
+app/hitl_audit.jsonl

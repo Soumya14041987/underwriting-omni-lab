@@ -610,6 +610,36 @@
     .status-banner.error { display: block; background: var(--decline-bg); color: var(--decline); border: 1px solid var(--decline-border); }
     .status-banner.ok { display: block; background: var(--approve-bg); color: var(--approve); border: 1px solid var(--approve-border); }
 
+    .score-precheck {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      border-radius: 9px;
+      padding: 0.65rem 0.85rem;
+      margin-block-end: 1rem;
+      font-size: 0.82rem;
+    }
+
+    .score-precheck.ok { border-color: var(--approve-border); background: #f0fdf4; }
+    .score-precheck.warn { border-color: var(--refer-border); background: #fffbeb; }
+    .score-precheck.bad { border-color: var(--decline-border); background: #fef2f2; }
+
+    .score-precheck-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.25rem;
+    }
+
+    .inline-input-btn {
+      display: flex;
+      gap: 0.5rem;
+      align-items: stretch;
+    }
+
+    .inline-input-btn input { flex: 1 1 auto; }
+    .inline-input-btn button { flex: 0 0 auto; white-space: nowrap; }
+
     .visually-hidden {
       position: absolute !important;
       clip-path: inset(50%) !important;
@@ -711,8 +741,19 @@
           <div class="field">
             <label for="applicant_id">Application / Borrower ID <span aria-hidden="true">*</span></label>
             <span id="aid-hint" class="hint">Alphanumeric ID with dashes (e.g., BNK-1001, NBFC-1009, INS-1004).</span>
-            <input type="text" id="applicant_id" name="applicant_id" value="BNK-1001" required pattern="[A-Za-z0-9-]{1,40}" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="aid-hint" data-error="aid-error">
+            <div class="inline-input-btn">
+              <input type="text" id="applicant_id" name="applicant_id" value="BNK-1001" required pattern="[A-Za-z0-9-]{1,40}" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="aid-hint" data-error="aid-error">
+              <button type="button" id="check-score-btn">Pull Credit Score</button>
+            </div>
             <div id="aid-error" class="error-msg"><span role="img" aria-label="Error">❌</span> Use 1–40 letters, numbers, or dashes only.</div>
+          </div>
+
+          <div id="score-precheck" class="score-precheck" aria-live="polite">
+            <div class="score-precheck-top">
+              <strong id="precheck-title">Credit Bureau Pre-Check</strong>
+              <span id="precheck-badge" class="badge badge-neutral">Checking…</span>
+            </div>
+            <div id="precheck-detail" class="hint" style="color:var(--text-secondary);">Fetching bureau score and straight-through policy limit…</div>
           </div>
 
           <div class="field">
@@ -854,11 +895,15 @@
   <script>
     const state = {
       config: { agentcore_arn: '', a2a_url: 'http://localhost:8080/', region: 'us-east-1' },
+      precheck: null,
       latestCase: null,
       history: []
     };
 
     const form = document.getElementById('underwrite-form');
+    const applicantInput = document.getElementById('applicant_id');
+    const amountInput = document.getElementById('loan_amount');
+    const checkScoreBtn = document.getElementById('check-score-btn');
     const submitBtn = document.getElementById('submit-btn');
     const formStatus = document.getElementById('form-status');
     const hitlPanel = document.getElementById('hitl-panel');
@@ -880,18 +925,87 @@
     document.addEventListener('input', (e) => syncAria(e.target));
     document.addEventListener('invalid', (e) => syncAria(e.target), true);
 
+    function renderPrecheck() {
+      const box = document.getElementById('score-precheck');
+      const title = document.getElementById('precheck-title');
+      const badge = document.getElementById('precheck-badge');
+      const detail = document.getElementById('precheck-detail');
+      const info = state.precheck;
+
+      if (!info) {
+        box.className = 'score-precheck';
+        badge.className = 'badge badge-neutral';
+        badge.textContent = 'Pending';
+        detail.textContent = 'Enter a Borrower ID to check credit score and policy authority.';
+        return;
+      }
+
+      if (!info.available) {
+        box.className = 'score-precheck warn';
+        title.textContent = `Bureau Pre-Check · ${info.applicant_id || ''}`;
+        badge.className = 'badge badge-refer';
+        badge.textContent = 'Bureau Unavailable';
+        detail.textContent = `${info.error || 'Bureau unreachable'} — submission will route to Manual Review.`;
+        return;
+      }
+
+      const amount = Number(amountInput.value || 0);
+      const limit = info.auto_limit;
+      title.textContent = `Bureau Score: ${info.credit_score} / 850 · ${info.band}`;
+
+      if (info.risk_tier === 'HIGH') {
+        box.className = 'score-precheck bad';
+        badge.className = 'badge badge-decline';
+        badge.textContent = 'Below 650 Floor';
+        detail.textContent = 'Sub-prime score (< 650) falls below policy minimum — automated Decline expected.';
+      } else if (amount > limit) {
+        box.className = 'score-precheck warn';
+        badge.className = 'badge badge-refer';
+        badge.textContent = 'HITL Expected';
+        detail.textContent = `Requested $${amount.toLocaleString()} exceeds $${limit.toLocaleString()} straight-through limit by $${(amount - limit).toLocaleString()} — Senior Underwriter sign-off required.`;
+      } else {
+        box.className = 'score-precheck ok';
+        badge.className = 'badge badge-approve';
+        badge.textContent = 'Within Authority';
+        detail.textContent = `Auto-approval limit: $${limit.toLocaleString()} ($${(limit - amount).toLocaleString()} remaining headroom).`;
+      }
+    }
+
+    async function pullCreditScore(id) {
+      const cleanId = (id || '').trim();
+      if (!/^[A-Za-z0-9-]{1,40}$/.test(cleanId)) {
+        state.precheck = null;
+        renderPrecheck();
+        return;
+      }
+      document.getElementById('precheck-badge').textContent = 'Checking…';
+      try {
+        const resp = await fetch(`/api/credit-score?applicant_id=${encodeURIComponent(cleanId)}`);
+        state.precheck = await resp.json();
+      } catch (err) {
+        state.precheck = { available: false, applicant_id: cleanId, error: err.message };
+      }
+      renderPrecheck();
+    }
+
     fetch('/api/config')
       .then((r) => r.json())
       .then((cfg) => { state.config = cfg; })
       .catch(() => {});
 
+    pullCreditScore(applicantInput.value);
+    checkScoreBtn.addEventListener('click', () => pullCreditScore(applicantInput.value));
+    applicantInput.addEventListener('blur', () => pullCreditScore(applicantInput.value));
+    amountInput.addEventListener('input', () => renderPrecheck());
+
     document.querySelectorAll('button.preset').forEach((btn) => {
       btn.addEventListener('click', () => {
         const domainRadio = form.querySelector(`input[name="domain"][value="${btn.dataset.domain}"]`);
         if (domainRadio) domainRadio.checked = true;
-        document.getElementById('applicant_id').value = btn.dataset.id;
-        document.getElementById('loan_amount').value = btn.dataset.amount;
+        applicantInput.value = btn.dataset.id;
+        amountInput.value = btn.dataset.amount;
         document.getElementById('purpose').value = btn.dataset.purpose;
+        pullCreditScore(btn.dataset.id);
         announcer.textContent = `Loaded ${btn.dataset.domain} case ${btn.dataset.id} for $${btn.dataset.amount}.`;
       });
     });
@@ -1109,7 +1223,8 @@
           const pct = Math.max(0, Math.min(100, ((sum.credit_score - 300) / 550) * 100));
           marker.style.left = `${pct}%`;
           marker.style.display = 'block';
-          document.getElementById('gauge-band').textContent = `Score ${sum.credit_score} (${sum.risk_tier || 'N/A'})`;
+          const autoCap = sum.credit_score >= 720 ? '$100,000' : (sum.credit_score >= 650 ? '$25,000' : '$0');
+          document.getElementById('gauge-band').textContent = `Score ${sum.credit_score} · ${sum.risk_tier || 'N/A'} · Auto-Limit ${autoCap}`;
         } else {
           marker.style.display = 'none';
           document.getElementById('gauge-band').textContent = 'Score unavailable';

@@ -15,6 +15,7 @@ import pathlib
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -132,6 +133,32 @@ def summarize_outcome(data: dict) -> dict:
     }
 
 
+def credit_policy_profile(score: int) -> dict:
+    """Return industry risk band and automated approval cap matching rating rules."""
+    if score >= 720:
+        return {"risk_tier": "LOW", "band": "Prime (720–850)", "auto_limit": 100000}
+    if score >= 650:
+        return {"risk_tier": "MEDIUM", "band": "Near-Prime (650–719)", "auto_limit": 25000}
+    return {"risk_tier": "HIGH", "band": "Sub-Prime (< 650)", "auto_limit": 0}
+
+
+def fetch_bureau_score(applicant_id: str, region: str) -> dict:
+    """Query the live underwriting-bureau service for pre-submission credit intelligence."""
+    import boto3
+
+    fn_name = os.getenv("BUREAU_FUNCTION", "underwriting-bureau")
+    resp = boto3.client("lambda", region_name=region).invoke(
+        FunctionName=fn_name,
+        Payload=json.dumps({"applicant_id": applicant_id}).encode(),
+    )
+    body = json.loads(resp["Payload"].read())
+    if "FunctionError" in resp or "error" in body:
+        msg = body.get("errorMessage") or body.get("error") or "Credit bureau service unavailable"
+        return {"available": False, "applicant_id": applicant_id, "error": msg}
+    score = int(body["credit_score"])
+    return {"available": True, "applicant_id": applicant_id, "credit_score": score, **credit_policy_profile(score)}
+
+
 class UnderwritingHandler(http.server.BaseHTTPRequestHandler):
     default_arn = ""
     default_a2a_url = ""
@@ -149,7 +176,8 @@ class UnderwritingHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/" or self.path == "/index.html":
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/" or parsed.path == "/index.html":
             html = (ROOT / "index.html").read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -157,7 +185,7 @@ class UnderwritingHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(html)
             return
-        if self.path == "/api/config":
+        if parsed.path == "/api/config":
             self.send_json(
                 200,
                 {
@@ -166,6 +194,18 @@ class UnderwritingHandler(http.server.BaseHTTPRequestHandler):
                     "region": self.default_region,
                 },
             )
+            return
+        if parsed.path == "/api/credit-score":
+            qs = urllib.parse.parse_qs(parsed.query)
+            applicant_id = str((qs.get("applicant_id") or [""])[0]).strip()
+            if not APPLICANT_RE.fullmatch(applicant_id):
+                self.send_json(400, {"available": False, "error": "Invalid applicant_id format"})
+                return
+            try:
+                info = fetch_bureau_score(applicant_id, self.default_region)
+            except Exception as err:
+                info = {"available": False, "applicant_id": applicant_id, "error": str(err)}
+            self.send_json(200, info)
             return
         self.send_json(404, {"error": "Not found"})
 

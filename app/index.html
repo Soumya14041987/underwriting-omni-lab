@@ -589,7 +589,7 @@
         --label-4: "Credit Score";
         --label-5: "AI Decision";
         --label-6: "Human Sign-Off";
-        --label-7: "Trace / Session ID";
+        --label-7: "Case Reference ID";
       }
       table.audit-table td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; }
       table.audit-table td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 600; }
@@ -634,8 +634,7 @@
         </div>
       </div>
       <div class="topbar-status">
-        <span class="status-pill"><span class="dot" aria-hidden="true"></span><span id="runtime-pill">Bedrock AgentCore</span></span>
-        <span class="status-pill" id="env-badge">us-east-1 · CloudWatch Omni Ready</span>
+        <span class="status-pill"><span class="dot" aria-hidden="true"></span><span>Underwriting Engine Online</span></span>
       </div>
     </div>
   </header>
@@ -668,7 +667,7 @@
       <section class="card" aria-labelledby="intake-heading">
         <div class="card-header">
           <h2 id="intake-heading">Credit &amp; Policy Intake</h2>
-          <span class="badge badge-neutral">Live AWS Pipeline</span>
+          <span class="badge badge-neutral">New Application</span>
         </div>
 
         <p class="template-label">Industry Case Templates</p>
@@ -728,26 +727,6 @@
             <input type="text" id="purpose" name="purpose" value="Prime Home-Equity Top-Up">
           </div>
 
-          <details class="conn-box">
-            <summary>
-              <span>Agent Endpoint &amp; Runtime Connection</span>
-              <span class="hint">Configured</span>
-            </summary>
-            <fieldset style="background:#fff;">
-              <legend>Execution Target</legend>
-              <div class="radio-row">
-                <label class="radio-item"><input type="radio" name="runtime" value="agentcore" checked> Bedrock AgentCore</label>
-                <label class="radio-item"><input type="radio" name="runtime" value="a2a"> kagent / Docker A2A</label>
-              </div>
-            </fieldset>
-            <div class="field" style="margin-bottom:0;">
-              <label for="target">Runtime ARN or A2A Endpoint URL <span aria-hidden="true">*</span></label>
-              <span id="target-hint" class="hint">Preloaded from server flags; switch endpoints anytime.</span>
-              <input type="text" id="target" name="target" required autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="target-hint" data-error="target-error">
-              <div id="target-error" class="error-msg"><span role="img" aria-label="Error">❌</span> Enter an AgentCore Runtime ARN or A2A endpoint URL.</div>
-            </div>
-          </details>
-
           <button type="submit" id="submit-btn" class="primary">Submit for Underwriting Decision</button>
           <div id="form-status" class="status-banner" role="status" aria-live="polite"></div>
         </form>
@@ -764,7 +743,7 @@
             <p class="decision-title" id="banner-title">No Active Decision</p>
             <p class="decision-rule" id="banner-rule">Select an industry case template or enter borrower details on the left.</p>
           </div>
-          <button type="button" id="copy-trace-btn" class="btn-sm" hidden>Copy Trace ID</button>
+          <button type="button" id="copy-trace-btn" class="btn-sm" hidden>Copy Case ID</button>
         </div>
 
         <div class="metrics-strip">
@@ -781,7 +760,7 @@
             <span class="metric-value" id="m-latency">—</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">Omni Session ID</span>
+            <span class="metric-label">Case Reference ID</span>
             <span class="metric-value" id="m-session" style="font-size:0.74rem; word-break:break-all;">—</span>
           </div>
         </div>
@@ -825,14 +804,14 @@
 
         <h3>Underwriting Assessment Memo</h3>
         <div id="recommendation" class="memo-box">
-          <p>Submit a Banking, NBFC, or Insurance application to view the structured credit recommendation, policy rule evaluation, and live OpenTelemetry trace reference.</p>
+          <p>Submit a Banking, NBFC, or Insurance application to view the structured credit recommendation and policy rule evaluation.</p>
         </div>
 
-        <h3>Verified Bureau &amp; Policy Tool Evidence</h3>
+        <h3>Verified Bureau &amp; Policy Evidence</h3>
         <div id="evidence-list" class="evidence-grid">
           <div class="evidence-card">
-            <div class="evidence-head"><span>Awaiting Invocation</span><span class="badge badge-neutral">Idle</span></div>
-            <div class="evidence-kv">Raw responses from <code>underwriting-bureau</code> and <code>underwriting-rating</code> appear here for compliance verification.</div>
+            <div class="evidence-head"><span>Awaiting Evaluation</span><span class="badge badge-neutral">Idle</span></div>
+            <div class="evidence-kv">Verified credit bureau pull and underwriting policy rule evaluation appear here for compliance review.</div>
           </div>
         </div>
       </section>
@@ -841,7 +820,7 @@
     <section class="card" style="margin-top:1.25rem;" aria-labelledby="audit-heading">
       <div class="card-header">
         <h2 id="audit-heading">Compliance &amp; Human-in-the-Loop Audit Ledger</h2>
-        <span class="hint">Click Copy on any Session ID to inspect its span waterfall in CloudWatch Omni</span>
+        <span class="hint">Audit record of automated credit decisions and senior underwriter sign-offs</span>
       </div>
       <div tabindex="0" role="region" aria-labelledby="audit-heading" class="table-wrapper">
         <table class="audit-table">
@@ -853,7 +832,7 @@
               <th>Credit Score</th>
               <th>AI Decision</th>
               <th>Human Sign-Off</th>
-              <th>CloudWatch Omni Session ID</th>
+              <th>Case Reference ID</th>
             </tr>
           </thead>
           <tbody id="audit-body">
@@ -880,7 +859,6 @@
     };
 
     const form = document.getElementById('underwrite-form');
-    const targetInput = document.getElementById('target');
     const submitBtn = document.getElementById('submit-btn');
     const formStatus = document.getElementById('form-status');
     const hitlPanel = document.getElementById('hitl-panel');
@@ -904,27 +882,8 @@
 
     fetch('/api/config')
       .then((r) => r.json())
-      .then((cfg) => {
-        state.config = cfg;
-        document.getElementById('env-badge').textContent = `${cfg.region || 'us-east-1'} · CloudWatch Omni Ready`;
-        targetInput.value = cfg.agentcore_arn || cfg.a2a_url || '';
-        const isA2a = !cfg.agentcore_arn && cfg.a2a_url;
-        if (isA2a) form.querySelector('input[name="runtime"][value="a2a"]').checked = true;
-        document.getElementById('runtime-pill').textContent = isA2a ? 'kagent / A2A Runtime' : 'Bedrock AgentCore';
-      })
+      .then((cfg) => { state.config = cfg; })
       .catch(() => {});
-
-    form.querySelectorAll('input[name="runtime"]').forEach((radio) => {
-      radio.addEventListener('change', () => {
-        document.getElementById('runtime-pill').textContent =
-          radio.value === 'agentcore' ? 'Bedrock AgentCore' : 'kagent / A2A Runtime';
-        if (radio.value === 'agentcore' && state.config.agentcore_arn) {
-          targetInput.value = state.config.agentcore_arn;
-        } else if (radio.value === 'a2a' && state.config.a2a_url) {
-          targetInput.value = state.config.a2a_url;
-        }
-      });
-    });
 
     document.querySelectorAll('button.preset').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -942,7 +901,7 @@
       try {
         await navigator.clipboard.writeText(state.latestCase.session_id);
         copyTraceBtn.textContent = 'Copied!';
-        setTimeout(() => { copyTraceBtn.textContent = 'Copy Trace ID'; }, 1500);
+        setTimeout(() => { copyTraceBtn.textContent = 'Copy Case ID'; }, 1500);
       } catch (_) {}
     });
 
@@ -1104,13 +1063,15 @@
       formStatus.textContent = '';
 
       try {
+        const runtime = state.config.agentcore_arn ? 'agentcore' : 'a2a';
+        const target = state.config.agentcore_arn || state.config.a2a_url || '';
         const resp = await fetch('/api/underwrite', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             domain: data.get('domain'),
-            runtime: data.get('runtime'),
-            target: data.get('target'),
+            runtime,
+            target,
             applicant_id: data.get('applicant_id'),
             loan_amount: Number(data.get('loan_amount')),
             purpose: data.get('purpose')
@@ -1179,7 +1140,7 @@
         } else {
           const card = document.createElement('div');
           card.className = 'evidence-card';
-          card.textContent = 'A2A mode embeds tool evidence inside the memo above; AgentCore returns structured evidence separately.';
+          card.textContent = 'Supporting bureau and policy rule outputs are summarized in the assessment memo above.';
           evList.append(card);
         }
 

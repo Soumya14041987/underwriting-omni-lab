@@ -1,0 +1,9 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "sts:AssumeRole", "Principal": { "Service": "bedrock-agentcore.amazonaws.com" },
+      "Condition": { "StringEquals": { "aws:SourceAccount": "123456789012" } } },
+    { "Effect": "Allow", "Action": ["sts:AssumeRole", "sts:TagSession"], "Principal": { "Service": "pods.eks.amazonaws.com" },
+      "Condition": { "StringEquals": { "aws:SourceAccount": "123456789012" } } }
+  ]
+}

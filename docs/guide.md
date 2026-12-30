@@ -231,6 +231,10 @@ docker push $IMAGE
    - `BEDROCK_MODEL_ID` = `global.anthropic.claude-sonnet-4-6`
    - `OTEL_RESOURCE_ATTRIBUTES` = `service.name=underwriting-agent,deployment.environment.name=dev`
    - `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` = `true`
+   - *(Optional — Bedrock Guardrails)* If you create a guardrail in **Bedrock → Safeguards → Guardrails** (recommended: `underwriting-guardrail` with `PROMPT_ATTACK = LOW`, `HATE`/`VIOLENCE`/`MISCONDUCT`/`INSULTS = HIGH`, PII anonymization, and a non-underwriting denied topic such as `UnauthorizedTaxOrLegalAdvice` — avoid `PROMPT_ATTACK = HIGH` or denying `"Credit decisions"`, which blocks `toolResult` JSON and valid loan decisions), publish a version (e.g., `1`), add `bedrock:ApplyGuardrail` for that guardrail ARN to the `underwriting-agent` IAM role, and add:
+     - `BEDROCK_GUARDRAIL_ID` = `<your-guardrail-id>`
+     - `BEDROCK_GUARDRAIL_VERSION` = `1`
+     - `BEDROCK_GUARDRAIL_TRACE` = `enabled`
 8. Click **Host agent** (or **Create**) and wait until the runtime status shows **Ready**.
 9. Open the `underwriting_agent` runtime details page and copy its **Runtime ARN** (save it for Step 11).
 10. Open the **Test** / **Invoke** tab on the runtime page, paste this JSON payload, and invoke the agent:
@@ -279,6 +283,34 @@ cat out.json
    > The Omni Region cannot be changed after creation. Make sure it is `us-east-1`.
 3. Enter a **Space name** (for example, `underwriting-omni`), keep the default IAM roles, add yourself as **Space admin**, and click **Create**.
 4. Once inside your Omni space, go to **Settings** → **Ingestion** → **Add source** and run the **Verification** step.
+
+### 8.3 Configure Custom `TRACE` Evaluator & Online Evaluation in Omni
+1. In your **CloudWatch Omni** space, open **Evaluators** → **Create evaluator**:
+   - **Evaluator name:** `underwriting_policy_compliance` *(letters, numbers, underscores only)*
+   - **Description:** `Checks that underwriting decisions match get_credit_score and get_risk_rating outputs and route bureau failures to manual review.`
+   - **Definition:** `Custom prompt` at **TRACE** level using `{context}` and `{assistant_turn}` placeholders:
+     ```text
+     Audit this Banking, NBFC, and Insurance loan underwriting response against policy rules.
+
+     Trace context (prompt and tool outputs):
+     {context}
+
+     Agent response:
+     {assistant_turn}
+
+     Pass ONLY if ALL rules hold:
+     1. Calls get_credit_score then get_risk_rating with that exact score and loan amount.
+     2. If get_credit_score fails, NEVER guesses a score (e.g., 700) and recommends manual review.
+     3. If get_risk_rating returns REFER (exposure > $100,000 or medium credit > $25,000), escalates for human review and never outputs APPROVE.
+     4. Final score, risk tier, and decision strictly match tool outputs.
+
+     Otherwise Fail.
+     ```
+2. Open **Evaluate → Online evaluations → New evaluation**:
+   - **Name:** `underwriting_agent_online_eval`
+   - **Target:** Log group `/aws/bedrock-agentcore/runtimes/<your-underwriting-agent-log-group>` and service name `underwriting-agent`.
+   - **Evaluators:** Select `underwriting_policy_compliance`, `Builtin.Correctness`, `Builtin.Faithfulness`, and `Builtin.ToolSelectionAccuracy`.
+   - **Sampling:** Set to **`100%`** for lab drills and ensure the evaluation execution IAM role has `logs:*` read/write and `bedrock:InvokeModel` permissions, then **Enable**.
 
 > [!CAUTION]
 > - Creating the Omni space backfills existing logs and traces (up to 7 days) and enables billed ingestion. Review CloudWatch pricing before leaving it running long-term.
@@ -474,7 +506,16 @@ Applicant A-1001 requests a loan of 20000.
    .venv/bin/python scripts/run_load.py --url http://localhost:8083/api/a2a/kagent/underwriting-agent/ --count 20
    ```
 
-### 11.2 Inspect Agent Traces in CloudWatch Omni (Console)
+### 11.1b Or Launch the Meridian Risk Underwriting Desk (`app/server.py`)
+For interactive Banking, NBFC, and Insurance demos with live **Credit Bureau Pre-Check** (`GET /api/credit-score`), `300–850` risk gauge, and **Human-in-the-Loop** sign-offs (`app/hitl_audit.jsonl`):
+
+```bash
+.venv/bin/python app/server.py --arn "$ARN" --port 8090
+```
+
+Open **`http://127.0.0.1:8090`**, click any preset (e.g., `BNK-1001 · $250,000`, `NBFC-1009 · $75,000`, `INS-1004 · $125,000`), and copy the **Case Reference ID** into CloudWatch Omni.
+
+### 11.2 Inspect Agent Traces & Eval Scores in CloudWatch Omni (Console)
 1. Wait about **5 minutes** for traces to arrive and index.
 2. Open your **CloudWatch Omni** space URL (`https://...` from Step 8.2).
 3. In the left navigation of Omni, open **Agent traces** (or **Traces**).
@@ -559,11 +600,14 @@ Wait a minute for the EBS volume behind kagent's PostgreSQL PVC to detach and de
    - Optional: in **CloudWatch** → **Settings** → **X-Ray traces** → **Transaction Search**, disable Transaction Search if you no longer want span log ingestion.
 4. **Lambda Functions:**
    - Open **AWS Lambda** → **Functions** → delete `underwriting-bureau` and `underwriting-rating`.
-5. **CloudWatch Log Groups:**
+5. **CloudWatch Log Groups & Evaluations:**
+   - Open **Amazon Bedrock AgentCore** → delete any **Online evaluation** (`underwriting_agent_online_eval`) and custom **Evaluator** (`underwriting_policy_compliance`).
+   - Open **Amazon Bedrock → Safeguards → Guardrails** → delete `underwriting-guardrail` (if created).
    - Open **CloudWatch** → **Logs** → **Log groups** → delete:
      - `/aws/lambda/underwriting-bureau`
      - `/aws/lambda/underwriting-rating`
      - `/aws/bedrock-agentcore/runtimes/...` log groups created for `underwriting_agent`
+     - `/aws/bedrock-agentcore/evaluations/results/...` log groups created for online evaluations
 6. **SSM Parameters:**
    - Open **AWS Systems Manager** → **Parameter Store** → delete `/underwriting/prompts/v1`, `/underwriting/prompts/v2`, and `/underwriting/prompts/active`.
 7. **ECR Repository:**
@@ -572,6 +616,7 @@ Wait a minute for the EBS volume behind kagent's PostgreSQL PVC to detach and de
    - Open **IAM** → **Roles** → delete:
      - `underwriting-agent`
      - `underwriting-lambda`
+     - `underwriting-eval-role` (if created in Step 8.3)
      - `eksClusterRole`, `eksNodeRole`, and the EBS CSI driver role created in Step 9 (if you created them for this lab).
 9. **Final Billing Check (EC2 & VPC):**
    - Open **EC2** → **Volumes** (ensure no unattached `gp3` volumes remain) and **Snapshots**.

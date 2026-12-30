@@ -36,11 +36,11 @@ This lab gives you a self-contained, production-patterned sandbox to:
 
 ```mermaid
 flowchart LR
-    Client["Client / Load Generator<br/>(scripts/run_load.py)"] -->|"Invoke API"| AC["Bedrock AgentCore Runtime<br/>(service: underwriting-agent)"]
-    Client -->|"A2A JSON-RPC"| EKS["Amazon EKS + kagent<br/>(service: underwriting-agent-eks)"]
+    UI["Meridian Risk Desk UI<br/>(app/server.py · Credit Pre-Check + HITL)"] -->|"Invoke API"| AC["Bedrock AgentCore Runtime<br/>(service: underwriting-agent)"]
+    Load["Load / A2A Client<br/>(scripts/run_load.py / kagent UI)"] -->|"A2A JSON-RPC"| EKS["Amazon EKS + kagent<br/>(service: underwriting-agent-eks)"]
 
     subgraph Shared["Shared AWS Services (us-east-1)"]
-        Bedrock["Amazon Bedrock<br/>Claude Sonnet 4.6"]
+        Bedrock["Amazon Bedrock<br/>Claude Sonnet 4.6 + Guardrails"]
         SSM["SSM Parameter Store<br/>/underwriting/prompts/{v1,v2,active}"]
         Bureau["Lambda: underwriting-bureau<br/>(FAULT_MODE switch)"]
         Rating["Lambda: underwriting-rating<br/>(Deterministic rules)"]
@@ -50,8 +50,9 @@ flowchart LR
     AC & EKS --> SSM
     AC & EKS --> Bureau
     AC & EKS --> Rating
+    UI -.->|"Pre-check score"| Bureau
 
-    AC & EKS & Bureau & Rating -->|"OTel + X-Ray Traces"| Omni["CloudWatch Transaction Search<br/>& CloudWatch Omni"]
+    AC & EKS & Bureau & Rating -->|"OTel + X-Ray Traces"| Omni["CloudWatch Transaction Search<br/>Omni Traces & Online Evaluators"]
 ```
 
 ---
@@ -62,6 +63,7 @@ flowchart LR
 - **Evidence-Backed Responses:** Every AgentCore response returns both `"recommendation"` (LLM output) and `"evidence"` (verbatim tool results) so discrepancies stand out immediately.
 - **Zero-Redeploy Prompt Switching:** Reads `/underwriting/prompts/active` from SSM Parameter Store on every request (`v1` strict grounding vs `v2` deliberately flawed fallback).
 - **Fault-Injection Bureau Stub:** Toggle `FAULT_MODE` (`error`, `slow`, `wrong_score`) on `underwriting-bureau` to simulate outages, latency spikes, and bad upstream data.
+- **Amazon Bedrock Guardrails & Online Evaluators:** Supports optional Bedrock Guardrails (`BEDROCK_GUARDRAIL_ID`, `PROMPT_ATTACK=LOW` tuned for tool-use JSON, PII anonymization) alongside CloudWatch Omni **Online Evaluators** (`underwriting_policy_compliance` custom `TRACE` judge + `Builtin.Correctness`, `Builtin.Faithfulness`, `Builtin.ToolSelectionAccuracy`).
 - **Least-Privilege Shared IAM + EKS Pod Identity:** Single role ([`docs/iam/agent-trust.json`](docs/iam/agent-trust.json)) trusted by both `bedrock-agentcore.amazonaws.com` and `pods.eks.amazonaws.com`.
 - **Enterprise Underwriting Desk UI ([`app/`](app/)):** Zero-bloat **Meridian Risk** workbench for Banking, NBFC, and Insurance featuring live **Credit Bureau Pre-Check** (`300–850` band & straight-through authority headroom), visual risk gauge, safe Markdown memos, **Human-in-the-Loop (HITL)** sign-off audit logging (`app/hitl_audit.jsonl`), and copyable Case Reference IDs.
 - **Modular Terraform Stacks:** Clean separation between core AWS resources ([`terraform/`](terraform/)) and EKS + kagent ([`terraform/eks/`](terraform/eks/)), allowing mixed Console + Terraform workflows without state collisions.
@@ -189,6 +191,6 @@ underwriting-omni-lab/
 ## Cost & Cleanup
 
 > [!WARNING]
-> **EKS charges around `$0.23/hour`** (`$0.10/hr` control plane + `2 × t4g.large` Graviton nodes + EBS) until deleted. Bedrock, Lambda, AgentCore, and CloudWatch Omni ingestion are usage-billed.
+> **Core Serverless (`AgentCore + Lambdas + Bedrock + Omni`) is usage-billed** (typically under `$1` for an afternoon of lab testing), whereas **optional EKS charges around `$0.24/hour`** (`$0.10/hr` control plane + `2 × t4g.large` Graviton nodes + `gp3` EBS; or `~$0.18/hr` with `t4g.medium`) until destroyed.
 
-Follow **Step 13** in **[`docs/guide.md`](docs/guide.md)** to tear down the `Agent` CRD, kagent PVCs, `terraform/eks/`, AgentCore runtime, Lambdas, logs, ECR, and your CloudWatch Omni space cleanly.
+Follow **Step 13** in **[`docs/guide.md`](docs/guide.md)** to tear down the `Agent` CRD, kagent PVCs, `terraform/eks/`, AgentCore runtime, Guardrails, Online Evaluations, Lambdas, logs, ECR, and your CloudWatch Omni space cleanly.

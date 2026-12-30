@@ -34,6 +34,11 @@ This lab gives you a self-contained, production-patterned sandbox to:
 
 ## Architecture
 
+![Meridian underwriting agent: AgentCore request path](docs/images/architecture.jpg)
+
+<details>
+<summary>Dual-Runtime View (AgentCore Runtime + Amazon EKS kagent)</summary>
+
 ```mermaid
 flowchart LR
     UI["Meridian Risk Desk UI<br/>(app/server.py · Credit Pre-Check + HITL)"] -->|"Invoke API"| AC["Bedrock AgentCore Runtime<br/>(service: underwriting-agent)"]
@@ -54,6 +59,8 @@ flowchart LR
 
     AC & EKS & Bureau & Rating -->|"OTel + X-Ray Traces"| Omni["CloudWatch Transaction Search<br/>Omni Traces & Online Evaluators"]
 ```
+
+</details>
 
 ---
 
